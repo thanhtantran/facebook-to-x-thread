@@ -2,167 +2,98 @@
 
 [Tiếng Việt](README.md) · English
 
-Paste Facebook text → preview a thread within X's weighted 280-character limit → publish sequential replies → review history. Designed for one user and one X account.
+Paste Facebook text or a post link → preview a thread that fits X's weighted character limit → publish the replies → review history. Self-hosted, one user, one X account.
 
-## Installation
+## Features
 
-Linux ARM64/aarch64 (Orange Pi), Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/). Run from the repository directory; reuse an existing `.venv` rather than recreating it.
+- **Fetch public Facebook posts from a link**: reads the page's bootstrap JSON, so long posts are not truncated like the embed; when Facebook blocks it, you get a clear error and can paste manually.
+- **Thread splitting that follows X's rules**: weighted characters (Vietnamese, emoji, links), `i/n` numbering, sentence and paragraph boundaries first.
+- **Three link policies**: keep as is, strip `utm_*`/`fbclid`, or move every link into the first post so replies are not rejected.
+- **Optional AI rewriting**: any OpenAI-compatible endpoint, output as a thread or a single short post, long input condensed in steps.
+- **Publishing through the official X API** (OAuth 2.0) or an unofficial CLI; background worker, retries, per-post status.
+- **Job history and estimated cost**, with a threshold warning.
+- **Light/dark theme and Vietnamese/English UI**, remembered in cookies.
+
+## Quick start
+
+### Docker
 
 ```sh
-uv python install 3.12
+cp .env.example .env && chmod 600 .env
+docker compose build
+
+# Generate secrets with the image itself — no Python needed on the host
+docker compose run --rm web python -m scripts.gen_key
+docker compose run --rm web python -c "import secrets;print(secrets.token_urlsafe(48))"
+docker compose run --rm web python -m scripts.create_admin --password "your-strong-password"
+
+# Fill those three values into .env, plus APP_BASE_URL, X_CLIENT_ID, X_CLIENT_SECRET, X_REDIRECT_URI
+docker compose up -d --build
+```
+
+Open `https://x.example.com` and sign in as `admin`.
+
+> With `APP_ENV=production` the session cookie is `Secure`, so **HTTPS is required** (put it behind Caddy/nginx). For a LAN trial over `http://`, set `APP_ENV=development` and run `docker compose up -d`.
+
+### Direct (Linux ARM64/aarch64, Python 3.12+)
+
+```sh
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
-# First installation only, before .env exists:
+
 umask 077
-.venv/bin/python -m scripts.bootstrap
+.venv/bin/python -m scripts.bootstrap   # session key, encryption key, admin password
 chmod 600 .env
+
+./start.sh                              # or: HOST=127.0.0.1 PORT=8792 ./start.sh
 ```
 
-Bootstrap generates session/encryption keys and an admin password (shown once in your private terminal). Keep `.env` and the password out of Git/chat. See [`.env.example`](.env.example) for options.
+`scripts.bootstrap` prints the admin password once — keep it, then change it with `python -m scripts.create_admin`.
 
-```env
-APP_ENV=development
-APP_BASE_URL=http://192.168.88.3:8792
-X_BACKEND=api
-AUTO_PUBLISH=false
-WORKER_INLINE=false
-```
+## Configuration
 
-Keep the generated `APP_SECRET_KEY`, `ENCRYPTION_KEY` and `ADMIN_PASSWORD_HASH`. Start one instance with one command (do not run another worker separately):
+Every variable is documented in [`.env.example`](.env.example).
 
-```sh
-./start.sh
-# Optional, local access only:
-# HOST=127.0.0.1 PORT=8792 ./start.sh
-```
+| Variable | Meaning |
+| --- | --- |
+| `APP_ENV` | `development` (LAN HTTP) or `production` (HTTPS required) |
+| `APP_BASE_URL` | Public URL of the app, used to build the OAuth link |
+| `X_BACKEND` | `api` (default) or `twitter_cli` |
+| `X_CLIENT_ID`, `X_CLIENT_SECRET` | X OAuth 2.0 confidential client |
+| `X_REDIRECT_URI` | Must exactly match the callback in X Developer |
+| `COST_WARN_USD` | Cost warning threshold for a single job |
+| `LLM_URL`, `LLM_API`, `LLM_MODEL` | Endpoint, key and model for AI (optional) |
+| `LLM_MAX_TOKENS`, `LLM_REASONING_EFFORT` | Output limit (default `1024`) and reasoning level (default `low`) |
 
-Open http://192.168.88.3:8792 and sign in as `admin`. The script uses `.venv`, changes to the repository directory, and disables the inline worker to avoid duplicates; the app loads `.env` itself. **Ctrl+C stops both web and worker**; if either exits, the other is stopped too. Run the command again after editing `.env`. There is no automatic startup on reboot or automatic restart.
+AI settings can also be filled in **Settings**; values saved there win over `.env`. `LLM_API` is stored encrypted with AES-256-GCM and only the last four characters are shown.
 
-Defaults are `HOST=192.168.88.3`, `PORT=8792`; that IP must exist on this machine. Set `APP_BASE_URL` to the actual access URL and update the X callback accordingly. LAN HTTP is only for trusted networks with `APP_ENV=development`: passwords/cookies are not encrypted in transit. `HOST=0.0.0.0` listens on every interface, not an access URL; restrict it with a firewall and do not expose the port to the Internet. For remote access use an SSH tunnel or HTTPS reverse proxy; production requires HTTPS and `APP_ENV=production`.
+## Connecting to X
 
-## Choose an X connection
+**Official API (recommended)** — create an app in [X Developer](https://developer.x.com), enable an OAuth 2.0 confidential web client with scopes `tweet.read tweet.write users.read offline.access`, fill in `X_CLIENT_ID`, `X_CLIENT_SECRET`, `X_REDIRECT_URI`, then authorise through **Connections**.
 
-### Official API (default)
-
-Create an app in [X Developer](https://developer.x.com), enabling an OAuth 2.0 confidential web client with scopes `tweet.read tweet.write users.read offline.access`. Write permission and API access/credits are required.
-
-```env
-X_BACKEND=api
-X_CLIENT_ID=your_client_id
-X_CLIENT_SECRET=replace_locally
-X_REDIRECT_URI=http://192.168.88.3:8792/x/callback
-```
-
-The callback registered in X Developer must exactly match `X_REDIRECT_URI`. Restart web and worker, then authorize through **Connections** (Kết nối).
-
-### Unofficial CLI (optional)
-
-Use [jackwener/twitter-cli](https://github.com/jackwener/twitter-cli), not `bird`. If absent, install with `uv tool install twitter-cli`; otherwise reuse the installed version without upgrading or modifying shared configuration. Find its path with `command -v twitter` (a trusted Python entrypoint, not a shell wrapper).
-
-In your own browser signed into the intended X account: open `https://x.com` → DevTools (F12) → **Application / Storage → Cookies → https://x.com**. Copy `auth_token` and `ct0` directly into the machine's `.env`; **never share cookies through chat, screenshots or Git**.
-
-```env
-X_BACKEND=twitter_cli
-TWITTER_BIN=/absolute/path/to/twitter
-TWITTER_USERNAME=your_handle
-TWITTER_AUTH_TOKEN=replace_locally
-TWITTER_CT0=replace_locally
-```
-
-Omit `@` from the handle; cookies determine the actual account. “Configured” does not verify cookies/handle. No automatic browser or Agent Reach cookie discovery. Cookies grant account access and are plaintext in `.env`: use `chmod 600 .env` and revoke exposed sessions. **Restart both web and worker** after editing `.env`.
-
-## Fetch content from a Facebook link
-
-Paste a **public** post link into “Link bài Facebook” and press **Lấy nội dung** — or just paste the link while the content box is empty and the app fetches it. Posts are read in order:
-
-1. `www.facebook.com/<post>?_fb_noscript=1` — the no-JavaScript page. For a public post Facebook may still show a login wall, but the **post data sits in the page's bootstrap JSON** (`<script type="application/json">`), so the **full** text is still recovered, including long multi-paragraph posts. This is the primary route.
-2. `plugins/post.php` (embed) — stable but Facebook **truncates** long posts and appends “See more”; used only when route 1 fails, with a warning in the status box.
-3. `mbasic.facebook.com` and the regular page — last resort.
-
-The app **identifies itself** as `compatible; facebook-to-x-thread/0.1` instead of impersonating a browser: Facebook answers **HTTP 400** to a request that claims to be Chrome without the matching headers, so an honest UA plus `Accept: text/html` is both correct and reliable.
-
-No login and no account cookies: the app sends no cookies at all.
-
-- Facebook hosts only; no other host is fetched and redirects leaving `facebook.com` are refused.
-- 15 s per request, 25 s total per fetch; the same link is cached for 10 minutes.
-- The extracted text only fills the editor for review; the source record stores `fetch_method` and `is_manual=false`.
-- Group posts, video/reel, private posts, or a blocked server IP produce a clear error asking you to paste manually — the app never guesses content.
-
-If it still fails, diagnose on that machine:
-
-```bash
-.venv/bin/python -m scripts.probe_facebook "https://www.facebook.com/.../posts/..."
-```
-
-The script prints the HTTP status, byte count, extraction source (HTML or JSON) and text length per route (never cookies).
-
-Reading public posts is unofficial: Facebook can change the markup or block at any time. An Orange Pi on a residential connection is more likely to succeed than a datacenter IP, but this was not verified in the development environment.
-
-## Theme and language
-
-- The **moon / sun** button in the top bar switches **light / dark**. The choice is stored in a cookie and `localStorage` and applied before first paint, so there is no white flash; without JavaScript you can still use `/theme/dark` or `/theme/light`.
-- The **English / Tiếng Việt** button switches the interface language with the `lang` cookie; rendering happens on the server, so every page — error messages included — stays consistent and flicker-free. On a first visit the app follows the browser's `Accept-Language`, defaulting to Vietnamese.
-- Footer: “Made with ♥ by [Tony Trần](https://tonytran.id.vn)” and Copyright © 2026.
-
-## AI rewriting (optional)
-
-Enable it in **Settings → AI rewriting**. The five fields follow the OpenAI layout:
-
-| Field | Meaning | Default |
-| --- | --- | --- |
-| `LLM_URL` | Base URL or full endpoint | — |
-| `LLM_API` | API key (Bearer) | blank when a local server needs none |
-| `LLM_MODEL` | Model name: `gpt-4o-mini`, `llama3.1:8b`, `qwen2.5:7b` | — |
-| `LLM_MAX_TOKENS` | Maximum tokens per rewrite (16–8192) | `512` |
-| `LLM_REASONING_EFFORT` | Reasoning level: `minimal` / `low` / `medium` / `high` | `low` |
-
-### Two sources, one precedence order
-
-You can fill the same config on the web or in `.env` — there are **no competing sources of truth** because the order is always:
-
-1. Values saved in **Settings** (the `settings` table).
-2. Environment / `.env`: `LLM_URL`, `LLM_API`, `LLM_MODEL`, `LLM_MAX_TOKENS`, `LLM_REASONING_EFFORT`.
-3. Code defaults: `max_tokens = 512`, `reasoning_effort = low`.
-
-A field left blank on the web falls back to `.env`, so the two new parameters can be pre-seeded there for a new machine. When `.env` already has `LLM_URL` + `LLM_MODEL`, a freshly created database starts with AI **enabled**; the checkbox still turns it off or on.
-
-How it works:
-
-- The **✨ Polish with AI** button on the compose page sends the current text to `POST {LLM_URL}/chat/completions` (a missing `/v1` or `/chat/completions` is appended for you).
-- The **Output** picker beside the button offers **Thread of posts** (keeps detail, one paragraph per post) or **One short post** (compressed into a single X post, at most 2 hashtags). Each mode uses its own prompt.
-- **Long posts are condensed in steps**: up to 8,000 characters goes in one call; longer input (up to 20,000 characters) is cut into ~6,000-character parts, each summarised (numbers, names and links kept), and the rewrite runs on the condensed text. Every part is a model call, so it costs more time and money; the UI says “condensed in N steps”.
-- Request parameters: `max_tokens` and `reasoning_effort` **come from Settings** (default 512 and `low`), plus `stream = false`. **No `temperature`** — OpenAI reasoning models reject it (`temperature is disabled for this model`).
-- If the server answers 400 for a parameter it does not accept, the app removes that parameter and retries (up to 3 attempts); a model that wants `max_completion_tokens` gets the rename automatically. No config change needed.
-- The prompt keeps the source language, forbids invented numbers/links, drops markdown, asks for a standalone opening line and paragraphs within the character limit; the model replies with JSON `{"content": "..."}` (code fences and stray preambles are stripped).
-- The result replaces the editor text and an **Undo** button restores the original. Thread splitting is still done by the built-in engine with X's weighted-length rules.
-- When the model is cut off by `max_tokens`, the app says “hit the N-token limit” instead of a confusing format error — shorten the post or raise `LLM_MAX_TOKENS` in Settings.
-- The **Test connection** button uses the URL/key/model/**max_tokens**/**reasoning_effort** currently typed in the form, so you can try it before saving.
-- `LLM_API` is encrypted with AES-256-GCM; the UI only shows the last four characters. Leaving it blank keeps the stored key; tick “Delete the stored key” to remove it.
-- Jobs created from AI text store `ai_enabled = true` so you can tell them apart later.
-
-AI output is still a draft — read it before publishing. `LLM_URL` is yours to set, so the server calls exactly that address: only point it at endpoints you trust (including `http://127.0.0.1:11434` for Ollama).
-
-No manual migration: on startup the app adds the `llm_url`, `llm_api`, `llm_model`, `llm_max_tokens` and `llm_reasoning_effort` columns to an older `settings` table.
+**Unofficial CLI (optional)** — use [jackwener/twitter-cli](https://github.com/jackwener/twitter-cli): set `X_BACKEND=twitter_cli`, `TWITTER_BIN`, `TWITTER_USERNAME` and the `auth_token` + `ct0` cookies in `.env` (`chmod 600`). It relies on unofficial APIs: it can break, hit rate limits or affect your account.
 
 ## Link handling in a thread
-
-Set it in **Settings → Link handling** (and override it on the compose page):
 
 | Policy | Behaviour |
 | --- | --- |
 | `keep` | Links stay where they are |
 | `strip_params` | Drop `utm_*`/`fbclid`/`gclid`, keep the link |
-| `first_post` | **Move every link into the first post**; later posts carry none |
+| `first_post` | Move every link into the first post; later posts carry none |
 
-Why `first_post`: X rejects (and charges $0.200 for) replies that contain a link. Moving links into the root post is the legitimate route — the root is a new post, so links are allowed; the rest are replies, so they stay clean. The first post gets exactly that much less character budget, so it never overflows. The policy also strips `utm_*`/`fbclid`. If the link block is too large for one post, the app fails with a clear message instead of cutting a link in half.
+`first_post` is the legitimate way to avoid X rejecting replies that contain a link: the root post may carry one, the rest are replies and stay clean. The app does not use broken-link tricks to slip past platform filters.
 
-The app deliberately does **not** offer “broken link” tricks (`https ://abc.com`) to slip past X's filters: that circumvents platform controls (account-suspension risk) and leaves readers with a link nobody can click.
+## Notes
 
-## Limits and safety
+- **Run exactly one worker** — do not run `./start.sh` alongside Docker, or jobs will be published twice.
+- **Keep `ENCRYPTION_KEY` stable** — changing it makes the stored `LLM_API` and X tokens undecryptable.
+- `docker compose down -v` **deletes all data**; normally use plain `down`. Back up both the `data` volume and `.env`.
+- `UNKNOWN` means the post's outcome is unclear: check X before reposting.
+- API costs are internal estimates: about **$0.015 per post**, **$0.200 per post with a link** — not an invoice.
+- Fetched text and AI output are **drafts**: read them before publishing. Media is never downloaded.
+- Reading public Facebook posts is unofficial: Facebook can change the markup or block requests at any time.
+- Link not fetching? Run `.venv/bin/python -m scripts.probe_facebook "<link>"` to see which route is blocked.
 
-- Automatically fetched text is a draft: always re-read before publishing, and paste manually when Facebook blocks the request. AI is optional and also produces a draft; media is never uploaded or downloaded, and posts are not edited after splitting. Many Vietnamese accented characters weigh 2.
-- Do not switch backend/account with pending, active, PARTIAL or UNKNOWN jobs.
-- `UNKNOWN` means the post's outcome is uncertain: inspect X manually, never repost to guess. CLI cannot reconcile automatically; Continue does not clear UNKNOWN. There is no manual remote-ID confirmation UI yet.
-- The CLI uses unofficial APIs: it can break, hit rate limits, violate platform terms or lead to account restrictions. Live posting has not been verified in this deployment.
-- API costs are internal estimates, not invoices; CLI costs are not applicable, not a promise of free service.
-- Securely back up the DB in `data/` and encryption key. Keep secrets out of logs/issue reports.
+---
+
+Made with ♥ by [Tony Trần](https://tonytran.id.vn)

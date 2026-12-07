@@ -219,7 +219,7 @@ VI: dict[str, str] = {
     "ai.model.hint": "Tên model, ví dụ gpt-4o-mini, llama3.1:8b, qwen2.5:7b.",
     "ai.max_tokens.label": "LLM_MAX_TOKENS",
     "ai.max_tokens.hint": (
-        "Số token tối đa cho một lần viết lại (16–8192). Mặc định 512; để trống thì "
+        "Số token tối đa cho một lần viết lại (16–8192). Mặc định 1024; để trống thì "
         "lấy từ .env hoặc mặc định."
     ),
     "ai.reasoning.label": "LLM_REASONING_EFFORT",
@@ -525,7 +525,7 @@ EN: dict[str, str] = {
     "ai.model.hint": "Model name, e.g. gpt-4o-mini, llama3.1:8b, qwen2.5:7b.",
     "ai.max_tokens.label": "LLM_MAX_TOKENS",
     "ai.max_tokens.hint": (
-        "Maximum tokens per rewrite (16–8192). Default 512; leave blank to use .env "
+        "Maximum tokens per rewrite (16–8192). Default 1024; leave blank to use .env "
         "or the built-in default."
     ),
     "ai.reasoning.label": "LLM_REASONING_EFFORT",

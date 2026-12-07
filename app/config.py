@@ -15,7 +15,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 
 #: Mức suy luận hợp lệ của API tương thích OpenAI.
 REASONING_EFFORTS = ("minimal", "low", "medium", "high")
-DEFAULT_LLM_MAX_TOKENS = 512
+DEFAULT_LLM_MAX_TOKENS = 1024
 DEFAULT_LLM_REASONING_EFFORT = "low"
 
 
