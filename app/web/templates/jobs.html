@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% set active = 'jobs' %}
+{% block title %}{{ tr('jobs.title') }}{% endblock %}
+{% set status_class = {
+  'PENDING': 'info', 'PUBLISHING': 'info', 'COMPLETED': 'ok',
+  'PARTIAL': 'warn', 'FAILED': 'bad', 'CANCELLED': '', 'UNKNOWN': 'bad'
+} %}
+{% block content %}
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+  <div>
+    <h1>{{ tr('jobs.title') }}</h1>
+    <p class="lead" style="margin-bottom:0">{{ tr('jobs.lead') }}</p>
+  </div>
+  <a class="btn primary" href="/">{{ tr('jobs.new') }}</a>
+</div>
+
+{% if not rows %}
+<div class="card" style="margin-top:20px">
+  <div class="empty">
+    <strong>{{ tr('jobs.empty_title') }}</strong>
+    <a href="/">{{ tr('jobs.empty_action') }}</a>
+  </div>
+</div>
+{% else %}
+<div class="card" style="margin-top:20px;padding:8px 4px">
+  <table>
+    <thead>
+      <tr>
+        <th style="padding-left:16px">{{ tr('jobs.th_job') }}</th>
+        <th>{{ tr('jobs.th_status') }}</th>
+        <th>{{ tr('jobs.th_posts') }}</th>
+        <th>{{ tr('jobs.th_cost') }}</th>
+        <th>{{ tr('jobs.th_created') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td style="padding-left:16px">
+          <a href="/jobs/{{ row.id }}" class="clamp2"><strong>{{ row.preview or row.id[:8] }}</strong></a>
+          <div class="small muted mono">{{ row.id[:8] }}{% if row.source_url %} · {{ row.source_url[:48] }}{% else %} · {{ tr('jobs.manual') }}{% endif %}</div>
+        </td>
+        <td>
+          <span class="pill {{ status_class.get(row.status, '') }}">{{ tr('status.' + row.status) }}</span>
+          {% if row.stage == 'hold' %}<div class="small muted">{{ tr('jobs.held') }}</div>{% endif %}
+        </td>
+        <td class="mono">{{ row.published }}/{{ row.total }}</td>
+        <td class="mono">${{ '%.3f' % row.cost }}</td>
+        <td class="small muted">{{ row.created_at.strftime('%d/%m %H:%M') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

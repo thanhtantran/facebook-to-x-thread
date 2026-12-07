@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% set active = 'connections' %}
+{% block title %}{{ tr('connections.title') }}{% endblock %}
+{% block content %}
+<h1>{{ tr('connections.title') }}</h1>
+<p>{{ tr('connections.backend_label') }} <strong>{{ backend }}</strong> ({{ tr('connections.backend_hint') }}).</p>
+{% if backend == 'twitter_cli' %}
+<div class="card">
+  <h2>{{ tr('connections.cli_ready') if cli_status.connected else tr('connections.cli_missing') }}</h2>
+  <p>{{ tr('connections.cli_account') }} @{{ cli_status.username or tr('connections.cli_account_none') }} — {{ tr('connections.cli_unverified') }}</p>
+  <p>{{ tr('connections.cli_cookie_note') }}</p>
+  {% for problem in cli_status.problems %}<p class="note bad">{{ problem }}</p>{% endfor %}
+  <p>{{ tr('connections.cli_env') }}</p>
+  <p>{{ tr('connections.cli_unofficial') }}</p>
+</div>
+{% else %}
+<p class="lead">{{ tr('connections.oauth_lead') }} <code>tweet.write</code>.</p>
+
+{% if not configured %}
+<div class="note bad">
+  {{ tr('connections.not_configured') }} <code>X_CLIENT_ID</code> / <code>X_CLIENT_SECRET</code>
+  {{ tr('connections.not_configured_mid') }} <code>.env</code>.
+  {{ tr('connections.not_configured_after') }}
+</div>
+{% endif %}
+
+<div class="card" style="max-width:640px">
+  {% if account %}
+    <h2>{{ tr('connections.account_title') }}</h2>
+    <p style="margin:0 0 4px;font-size:18px;font-weight:600">@{{ account.username }}</p>
+    <p class="small muted">{{ tr('connections.account_id') }} <span class="mono">{{ account.account_id }}</span></p>
+    <div class="stat">
+      <div><span>{{ tr('connections.account_scopes') }}</span><strong class="small" style="font-size:13px">{{ account.scopes or tr('common.unknown') }}</strong></div>
+      <div><span>{{ tr('connections.account_expires') }}</span><strong class="small" style="font-size:13px">
+        {{ account.expires_at.strftime('%d/%m/%Y %H:%M') if account.expires_at else tr('common.unknown') }}</strong></div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="/x/start">{{ tr('connections.account_reconnect') }}</a>
+      <form method="post" action="/x/disconnect">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <button class="btn danger" type="submit">{{ tr('connections.account_disconnect') }}</button>
+      </form>
+    </div>
+  {% else %}
+    <h2>{{ tr('connections.empty_title') }}</h2>
+    <p class="muted">{{ tr('connections.empty_body') }}</p>
+    <a class="btn primary" href="/x/start">{{ tr('connections.connect') }}</a>
+  {% endif %}
+</div>
+
+<div class="card" style="max-width:640px">
+  <h2>{{ tr('connections.storage_title') }}</h2>
+  <ul class="small muted" style="margin:0;padding-left:18px;line-height:1.8">
+    <li>{{ tr('connections.storage_1') }} <code>ENCRYPTION_KEY</code>.</li>
+    <li>{{ tr('connections.storage_2') }}</li>
+    <li>{{ tr('connections.storage_3') }}</li>
+    <li>{{ tr('connections.storage_4') }}</li>
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

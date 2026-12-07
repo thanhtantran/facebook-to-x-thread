@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% set active = 'settings' %}
+{% block title %}{{ tr('settings.title') }}{% endblock %}
+{% block content %}
+<h1>{{ tr('settings.title') }}</h1>
+<p class="lead">{{ tr('settings.lead') }}</p>
+
+<form class="card" method="post" action="/settings" style="max-width:760px" id="settingsForm">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+
+  <div class="check">
+    <input type="checkbox" name="numbering_enabled" id="numbering_enabled" {% if config.numbering_enabled %}checked{% endif %}>
+    <span>{{ tr('settings.numbering') }} <code>{{ tr('settings.numbering.code') }}</code> {{ tr('settings.numbering.suffix') }}
+      <small>{{ tr('settings.numbering.hint') }}</small>
+    </span>
+  </div>
+
+  <div class="check">
+    <input type="checkbox" name="auto_publish" id="auto_publish" {% if config.auto_publish %}checked{% endif %}>
+    <span>{{ tr('settings.auto_publish') }}
+      <small>{{ tr('settings.auto_publish.hint') }}</small>
+    </span>
+  </div>
+
+  <div class="row" style="margin-top:16px">
+    <div class="field">
+      <label>
+        <span class="label">{{ tr('settings.maxchars') }}</span>
+        <input type="number" name="max_characters" value="{{ config.max_characters }}" min="50" max="25000">
+      </label>
+      <span class="hint">{{ tr('settings.maxchars.hint') }}</span>
+    </div>
+    <div class="field">
+      <label>
+        <span class="label">{{ tr('settings.retry') }}</span>
+        <input type="number" name="retry_limit" value="{{ config.retry_limit }}" min="1" max="10">
+      </label>
+      <span class="hint">{{ tr('settings.retry.hint') }}</span>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="field">
+      <label>
+        <span class="label">{{ tr('settings.link_policy') }}</span>
+        <select name="link_policy">
+          <option value="keep" {% if config.link_policy == 'keep' %}selected{% endif %}>{{ tr('settings.link_keep') }}</option>
+          <option value="strip_params" {% if config.link_policy == 'strip_params' %}selected{% endif %}>{{ tr('settings.link_strip') }}</option>
+          <option value="first_post" {% if config.link_policy == 'first_post' %}selected{% endif %}>{{ tr('settings.link_first') }}</option>
+        </select>
+      </label>
+    </div>
+    <div class="field">
+      <label>
+        <span class="label">{{ tr('settings.cost_warn') }}</span>
+        <input type="number" name="cost_warn_usd" value="{{ config.cost_warn_usd }}" min="0" step="0.01">
+      </label>
+      <span class="hint">{{ tr('settings.cost_warn.hint') }}</span>
+    </div>
+  </div>
+
+  <div class="note" style="margin:16px 0">
+    {{ tr('settings.cost_note_before') }} <strong>$0.200</strong>
+    {{ tr('settings.cost_note_after') }} <strong>$0.26</strong>.
+  </div>
+
+  <hr class="divider">
+
+  <h2>{{ tr('ai.section') }}</h2>
+  <p class="small muted" style="margin-top:-6px">{{ tr('ai.lead') }}</p>
+
+  <div class="check">
+    <input type="checkbox" name="ai_enabled" id="ai_enabled" {% if config.ai_enabled %}checked{% endif %}>
+    <span>{{ tr('ai.enabled') }}
+      <small>{{ tr('ai.enabled.hint') }}</small>
+    </span>
+  </div>
+
+  <div class="field">
+    <label>
+      <span class="label mono">{{ tr('ai.url.label') }}</span>
+      <input type="url" name="llm_url" id="llm_url" value="{{ config.llm_url or '' }}"
+             placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+    </label>
+    <span class="hint">{{ tr('ai.url.hint') }}</span>
+  </div>
+
+  <div class="field">
+    <label>
+      <span class="label mono">{{ tr('ai.key.label') }}</span>
+      <input type="password" name="llm_api" id="llm_api" value="" autocomplete="new-password"
+             placeholder="{{ '••••••••' ~ config.key_last4 if config.has_key else 'sk-...' }}">
+    </label>
+    <span class="hint">
+      {{ tr('ai.key.hint') }}
+      {% if config.has_key %}<br>{{ tr('ai.key.saved', last4=config.key_last4) }}{% endif %}
+    </span>
+  </div>
+
+  {% if config.has_key %}
+  <div class="check">
+    <input type="checkbox" name="llm_api_clear" id="llm_api_clear">
+    <span>{{ tr('ai.key.clear') }}</span>
+  </div>
+  {% endif %}
+
+  <div class="field">
+    <label>
+      <span class="label mono">{{ tr('ai.model.label') }}</span>
+      <input type="text" name="llm_model" id="llm_model" value="{{ config.llm_model or '' }}"
+             placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
+    </label>
+    <span class="hint">{{ tr('ai.model.hint') }}</span>
+  </div>
+
+  <div class="field">
+    <label>
+      <span class="label mono">{{ tr('ai.max_tokens.label') }}</span>
+      <input type="number" name="llm_max_tokens" id="llm_max_tokens"
+             value="{{ config.llm_max_tokens if config.llm_max_tokens_set else '' }}"
+             min="16" max="8192" step="1" placeholder="{{ defaults.max_tokens }}"
+             inputmode="numeric">
+    </label>
+    <span class="hint">{{ tr('ai.max_tokens.hint') }}</span>
+  </div>
+
+  <div class="field">
+    <label>
+      <span class="label mono">{{ tr('ai.reasoning.label') }}</span>
+      <select name="llm_reasoning_effort" id="llm_reasoning_effort">
+        <option value=""{% if not config.llm_reasoning_effort_set %} selected{% endif %}>{{ tr('ai.reasoning.inherit', value=config.llm_reasoning_effort) }}</option>
+        {% for effort in efforts %}
+        <option value="{{ effort }}"{% if config.llm_reasoning_effort_set and config.llm_reasoning_effort == effort %} selected{% endif %}>{{ effort }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <span class="hint">{{ tr('ai.reasoning.hint') }}</span>
+  </div>
+
+  <div class="actions" style="margin-bottom:16px">
+    <button class="btn" type="button" id="aiTestBtn">{{ tr('ai.test') }}</button>
+    <span class="small muted" id="ai-test-status"></span>
+  </div>
+
+  <button class="btn primary" type="submit">{{ tr('settings.save') }}</button>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const t = window.fbxT;
+  const csrf = document.querySelector('meta[name="csrf-token"]').content;
+  const button = document.getElementById('aiTestBtn');
+  const status = document.getElementById('ai-test-status');
+
+  function setStatus(message, kind) {
+    status.textContent = message || '';
+    status.style.color = kind === 'bad' ? 'var(--bad)' : (kind === 'ok' ? 'var(--ok)' : '');
+  }
+
+  button.addEventListener('click', async function () {
+    const tokens = document.getElementById('llm_max_tokens').value.trim();
+    const payload = {
+      url: document.getElementById('llm_url').value.trim(),
+      api: document.getElementById('llm_api').value.trim(),
+      model: document.getElementById('llm_model').value.trim(),
+      max_tokens: tokens ? Number(tokens) : null,
+      reasoning_effort: document.getElementById('llm_reasoning_effort').value
+    };
+    button.disabled = true;
+    setStatus(t('ai.testing'));
+    try {
+      const response = await fetch('/api/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json().catch(function () { return {}; });
+      if (!response.ok) {
+        setStatus(t('ai.test_fail', { detail: data.detail || response.status }), 'bad');
+        return;
+      }
+      setStatus(t('ai.test_ok', { model: data.model, ms: data.latency_ms }), 'ok');
+    } catch (err) {
+      setStatus(t('ai.test_fail', { detail: t('ai.err.unreachable') }), 'bad');
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
+</script>
+{% endblock %}

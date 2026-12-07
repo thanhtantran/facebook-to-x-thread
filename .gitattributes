@@ -1,0 +1,6 @@
+# Chuẩn hoá line-ending: repo dùng LF (Linux/Orange Pi), tránh CRLF làm hỏng shebang.
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf

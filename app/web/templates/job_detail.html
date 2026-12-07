@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% set active = 'jobs' %}
+{% block title %}Job {{ job.id[:8] }}{% endblock %}
+{% set status_class = {
+  'PENDING': 'info', 'PUBLISHING': 'info', 'COMPLETED': 'ok',
+  'PARTIAL': 'warn', 'FAILED': 'bad', 'CANCELLED': '', 'UNKNOWN': 'bad'
+} %}
+{% set post_class = {
+  'PENDING': '', 'PUBLISHING': 'info', 'PUBLISHED': 'ok',
+  'FAILED': 'bad', 'UNKNOWN': 'warn'
+} %}
+{% block content %}
+<p class="small muted"><a href="/jobs">{{ tr('common.back_history') }}</a></p>
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+  <div>
+    <h1 style="margin-bottom:4px">Job {{ job.id[:8] }}</h1>
+    <p class="muted small" style="margin:0">
+      {{ tr('job.created') }} {{ job.created_at.strftime('%d/%m/%Y %H:%M') }} UTC
+      {% if job.canonical_url %} · {{ tr('job.source') }}: <a href="{{ job.canonical_url }}" target="_blank" rel="noreferrer">{{ job.canonical_url[:60] }}</a>
+      {% else %} · {{ tr('job.source_manual') }}{% endif %}
+    </p>
+  </div>
+  <span class="pill {{ status_class.get(job.status, '') }}" id="statusPill">{{ tr('status.' + job.status) }}</span>
+</div>
+
+{% if job.status == 'UNKNOWN' %}
+<div class="note bad" style="margin-top:16px">
+  <strong>{{ tr('job.unknown_title') }}</strong> {{ tr('job.unknown_body') }}
+</div>
+{% elif job.status == 'PARTIAL' %}
+<div class="note warn" style="margin-top:16px">
+  <strong>{{ tr('job.partial_title') }}</strong> {{ tr('job.partial_body') }}
+</div>
+{% elif job.status == 'FAILED' and job.error %}
+<div class="note bad" style="margin-top:16px">{{ job.error }}</div>
+{% endif %}
+
+<div class="card" style="margin-top:18px">
+  <div class="progress"><i id="progressBar" style="width: {{ (job.published * 100 // job.total) if job.total else 0 }}%"></i></div>
+  <div class="stat">
+    <div><span>{{ tr('job.stat_published') }}</span><strong><span id="pubCount">{{ job.published }}</span>/{{ job.total }}</strong></div>
+    <div><span>{{ tr('job.stat_estimated') }}</span><strong>${{ '%.3f' % job.estimated_cost }}</strong></div>
+    <div><span>{{ tr('job.stat_actual') }}</span><strong>${{ '%.3f' % job.actual_cost }}</strong></div>
+    <div><span>{{ tr('job.stat_limit') }}</span><strong>{{ job.max_characters }}</strong></div>
+    <div><span>{{ tr('job.stat_numbering') }}</span><strong>{{ tr('common.yes') if job.numbering else tr('common.no') }}</strong></div>
+  </div>
+
+  <div class="actions">
+    {% if job.stage == 'hold' and job.status == 'PENDING' %}
+    <form method="post" action="/jobs/{{ job.id }}/publish">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn primary" type="submit">{{ tr('job.publish_now') }}</button>
+    </form>
+    {% endif %}
+    {% if job.status in ['PARTIAL', 'FAILED', 'UNKNOWN'] %}
+    <form method="post" action="/jobs/{{ job.id }}/retry">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn primary" type="submit">{{ tr('job.retry') }}</button>
+    </form>
+    {% endif %}
+    {% if job.status == 'PENDING' and job.published == 0 %}
+    <form method="post" action="/jobs/{{ job.id }}/cancel">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn danger" type="submit">{{ tr('job.cancel') }}</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<h2 style="margin-top:28px">{{ tr('job.posts_title') }}</h2>
+<ul class="post-list">
+  {% for post in posts %}
+  <li class="post-item {{ 'published' if post.status == 'PUBLISHED' else ('failed' if post.status == 'FAILED' else ('unknown' if post.status == 'UNKNOWN' else '')) }}">
+    <div class="post-head">
+      <span class="muted small">{{ tr('compose.post_label', i=post.index, n=posts|length) }} · <span class="mono">{{ post.weight }}</span> {{ tr('job.char_suffix') }}</span>
+      <span style="display:flex;gap:8px;align-items:center">
+        {% if post.x_post_id %}
+        <a class="small" href="https://x.com/i/web/status/{{ post.x_post_id }}" target="_blank" rel="noreferrer">{{ tr('job.view_on_x') }}</a>
+        {% endif %}
+        <span class="pill {{ post_class.get(post.status, '') }}">{{ tr('post_status.' + post.status) }}</span>
+      </span>
+    </div>
+    <div class="post-body">{{ post.content }}</div>
+    {% if post.error %}<p class="small" style="color:var(--bad);margin:8px 0 0">{{ post.error }}</p>{% endif %}
+    {% if post.retry_count %}<p class="small muted" style="margin:6px 0 0">{{ tr('job.retry_count', n=post.retry_count) }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}
+
+{% block scripts %}
+{% if job.status not in ['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'] %}
+<script>
+(function () {
+  const t = window.fbxT;
+  const bar = document.getElementById('progressBar');
+  const count = document.getElementById('pubCount');
+  const pill = document.getElementById('statusPill');
+  const source = new EventSource('/api/jobs/{{ job.id }}/events');
+  source.addEventListener('progress', function (event) {
+    const data = JSON.parse(event.data);
+    if (bar) bar.style.width = (data.total ? Math.round(data.published * 100 / data.total) : 0) + '%';
+    if (count) count.textContent = data.published;
+    if (pill) pill.textContent = t('status.' + data.status);
+  });
+  source.addEventListener('done', function () {
+    source.close();
+    setTimeout(function () { location.reload(); }, 900);
+  });
+  source.onerror = function () { source.close(); };
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+[project]
+name = "facebook-to-x-thread-publisher"
+version = "0.2.0"
+description = "Dán nội dung Facebook, chia thread theo quy tắc ký tự của X, đăng tự động."
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "BLE", "S"]
+ignore = [
+    "B008",    # FastAPI: Depends()/Form() trong default argument là chuẩn
+    "RUF001",  # chữ Việt trùng hình dạng Unicode — cố ý
+    "RUF002",
+    "RUF003",
+    "S101",    # assert trong test
+    "S105",
+    "S106",    # "hardcoded password" trong test
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "BLE"]
+"conftest.py" = ["S", "BLE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

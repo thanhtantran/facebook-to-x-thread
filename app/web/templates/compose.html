@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+{% set active = 'compose' %}
+{% block title %}{{ tr('compose.title') }}{% endblock %}
+{% block content %}
+<h1>{{ tr('compose.title') }}</h1>
+<p class="lead">{{ tr('compose.lead') }}</p>
+
+{% if not connected %}
+<div class="note warn" style="margin-bottom:18px">
+  {{ tr('compose.warn.disconnected') }} <a href="/connections">{{ tr('common.connect_now') }}</a>
+  {{ tr('compose.warn.disconnected_after') }}
+</div>
+{% endif %}
+
+<div class="grid">
+  <form class="card" method="post" action="/compose" id="composeForm"
+        data-auto-publish="{{ 'true' if config.auto_publish else 'false' }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+
+    <div class="field">
+      <span class="label">{{ tr('compose.link.label') }}</span>
+      <div class="with-btn">
+        <input type="text" name="source_url" id="source_url"
+               placeholder="https://www.facebook.com/.../posts/...">
+        <button class="btn" type="button" id="fetchBtn">{{ tr('compose.fetch.button') }}</button>
+      </div>
+      <span class="hint">{{ tr('compose.fetch.hint') }}</span>
+      <div class="note" id="fetch-status" hidden></div>
+    </div>
+    <input type="hidden" name="fetch_method" id="fetch_method" value="manual">
+    <input type="hidden" name="ai_used" id="ai_used" value="0">
+
+    <div class="field">
+      <div class="label-row">
+        <span class="label">{{ tr('compose.content.label') }}</span>
+        <span class="toolbar">
+          <select id="aiMode" title="{{ tr('compose.ai.mode') }}"
+                  {% if not ai_ready %}disabled{% endif %}>
+            <option value="thread">{{ tr('compose.ai.mode.thread') }}</option>
+            <option value="single">{{ tr('compose.ai.mode.single') }}</option>
+          </select>
+          <button class="btn small" type="button" id="aiBtn"
+                  {% if not ai_ready %}disabled title="{{ tr('compose.ai.disabled') }}"{% endif %}>
+            ✨ {{ tr('compose.ai.button') }}
+          </button>
+          <button class="btn ghost small" type="button" id="aiUndo" hidden>{{ tr('compose.ai.undo') }}</button>
+        </span>
+      </div>
+      <textarea name="content" id="content" required
+        placeholder="{{ tr('compose.content.placeholder') }}"></textarea>
+      <span class="hint">{{ tr('compose.content.hint') }}</span>
+      <div class="note" id="ai-status" hidden></div>
+    </div>
+
+    <details>
+      <summary>{{ tr('compose.advanced') }}</summary>
+      <div class="check">
+        <input type="checkbox" name="numbering" id="numbering" {% if config.numbering_enabled %}checked{% endif %}>
+        <span>{{ tr('compose.numbering') }} <code>i/n</code> {{ tr('compose.numbering.suffix') }}
+          <small>{{ tr('compose.numbering.hint') }}</small>
+        </span>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>
+            <span class="label">{{ tr('compose.maxchars.label') }}</span>
+            <input type="number" name="max_characters" id="max_characters"
+                   value="{{ config.max_characters }}" min="50" max="25000">
+          </label>
+        </div>
+        <div class="field">
+          <label>
+            <span class="label">{{ tr('compose.linkpolicy.label') }}</span>
+            <select name="link_policy" id="link_policy">
+              <option value="keep" {% if config.link_policy == 'keep' %}selected{% endif %}>{{ tr('compose.linkpolicy.keep') }}</option>
+              <option value="strip_params" {% if config.link_policy == 'strip_params' %}selected{% endif %}>{{ tr('compose.linkpolicy.strip') }}</option>
+              <option value="first_post" {% if config.link_policy == 'first_post' %}selected{% endif %}>{{ tr('compose.linkpolicy.first') }}</option>
+            </select>
+          </label>
+          <span class="hint">{{ tr('compose.linkpolicy.hint') }}</span>
+        </div>
+      </div>
+      <div class="check">
+        <input type="checkbox" name="force" id="force">
+        <span>{{ tr('compose.force') }}
+          <small>{{ tr('compose.force.hint') }}</small>
+        </span>
+      </div>
+    </details>
+
+    <div class="check">
+      <input type="checkbox" name="publish_now" id="publish_now"
+             {% if config.auto_publish %}checked{% endif %}>
+      <span>{{ tr('compose.publish_now') }}
+        <small>{{ tr('compose.publish_now.hint') }}</small>
+      </span>
+    </div>
+
+    <button class="btn primary wide" type="submit" id="submitBtn" {% if not connected %}disabled{% endif %}>
+      {{ tr('compose.submit.publish') if config.auto_publish else tr('compose.submit.hold') }}
+    </button>
+    {% if not connected %}
+    <p class="small muted" style="margin:10px 0 0">
+      {{ tr('compose.need_connection_before') }} <a href="/connections">{{ tr('compose.need_connection_link') }}</a>
+      {{ tr('compose.need_connection_after') }}
+    </p>
+    {% endif %}
+  </form>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px">
+      <h2 style="margin:0">{{ tr('compose.preview.title') }}</h2>
+      <span class="cost mono" id="preview-meta"></span>
+    </div>
+    <div id="preview" style="margin-top:14px">
+      <div class="empty"><strong>{{ tr('compose.preview.empty_title') }}</strong>{{ tr('compose.preview.empty_body') }}</div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const t = window.fbxT;
+  const csrf = document.querySelector('meta[name="csrf-token"]').content;
+  const contentEl = document.getElementById('content');
+  const numberingEl = document.getElementById('numbering');
+  const linkPolicyEl = document.getElementById('link_policy');
+  const maxCharsEl = document.getElementById('max_characters');
+  const publishNowEl = document.getElementById('publish_now');
+  const out = document.getElementById('preview');
+  const meta = document.getElementById('preview-meta');
+  const form = document.getElementById('composeForm');
+  const submitBtn = document.getElementById('submitBtn');
+  const sourceUrlEl = document.getElementById('source_url');
+  const fetchBtn = document.getElementById('fetchBtn');
+  const fetchStatus = document.getElementById('fetch-status');
+  const fetchMethodEl = document.getElementById('fetch_method');
+  const aiBtn = document.getElementById('aiBtn');
+  const aiModeEl = document.getElementById('aiMode');
+  const aiUndo = document.getElementById('aiUndo');
+  const aiStatus = document.getElementById('ai-status');
+  const aiUsedEl = document.getElementById('ai_used');
+  let timer = null;
+  let ticket = 0;
+  let undoText = null;
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function updateButtonLabel() {
+    if (!submitBtn || submitBtn.disabled) return;
+    submitBtn.textContent = publishNowEl.checked
+      ? t('compose.submit.publish')
+      : t('compose.submit.hold');
+  }
+
+  function render(data) {
+    out.innerHTML = '';
+    meta.textContent = data.cost_applicable === false
+      ? t('compose.preview.meta_cli', { n: data.total_posts })
+      : t('compose.preview.meta', { n: data.total_posts, cost: Number(data.estimated_cost_usd).toFixed(3) });
+
+    (data.warnings || []).forEach(function (warning) {
+      out.appendChild(el('div', 'note warn', warning));
+      out.lastChild.style.marginBottom = '10px';
+    });
+
+    const list = el('ul', 'post-list');
+    data.posts.forEach(function (post) {
+      const item = el('li', 'post-item');
+      const head = el('div', 'post-head');
+      head.appendChild(el('span', 'muted small', t('compose.post_label', { i: post.index, n: data.total_posts })));
+      const badge = el('span', 'pill' + (post.over ? ' bad' : (post.weight > 250 ? ' warn' : ' ok')),
+        t('compose.char_count', { n: post.weight }) + (post.has_url ? t('compose.has_url') : ''));
+      head.appendChild(badge);
+      item.appendChild(head);
+      item.appendChild(el('div', 'post-body', post.text));
+      list.appendChild(item);
+    });
+    out.appendChild(list);
+  }
+
+  async function refresh() {
+    const text = contentEl.value.trim();
+    if (!text) {
+      out.innerHTML = '';
+      const empty = el('div', 'empty');
+      empty.appendChild(el('strong', '', t('compose.preview.empty_title')));
+      empty.appendChild(document.createTextNode(t('compose.preview.empty_body')));
+      out.appendChild(empty);
+      meta.textContent = '';
+      return;
+    }
+    const myTicket = ++ticket;
+    try {
+      const response = await fetch('/api/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({
+          content: text,
+          numbering: numberingEl.checked,
+          link_policy: linkPolicyEl.value,
+          max_characters: maxCharsEl.value ? Number(maxCharsEl.value) : null
+        })
+      });
+      if (myTicket !== ticket) return;
+      if (!response.ok) {
+        const payload = await response.json().catch(function () { return {}; });
+        out.innerHTML = '';
+        out.appendChild(el('div', 'note bad', payload.detail || t('compose.preview.error')));
+        meta.textContent = '';
+        return;
+      }
+      render(await response.json());
+    } catch (err) {
+      if (myTicket === ticket) {
+        out.innerHTML = '';
+        out.appendChild(el('div', 'note bad', t('compose.preview.network')));
+      }
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 400);
+  }
+
+  function setStatus(node, message, kind) {
+    if (!node) return;
+    node.textContent = message || '';
+    node.className = 'note' + (kind ? ' ' + kind : '');
+    node.hidden = !message;
+  }
+
+  async function fetchFromFacebook(quiet) {
+    const url = (sourceUrlEl.value || '').trim();
+    if (!url) {
+      if (!quiet) setStatus(fetchStatus, t('compose.fetch.need_url'), 'warn');
+      return;
+    }
+    if (contentEl.value.trim() && !quiet && !window.confirm(t('compose.fetch.confirm'))) {
+      return;
+    }
+    fetchBtn.disabled = true;
+    setStatus(fetchStatus, t('compose.fetch.loading'));
+    try {
+      const response = await fetch('/api/sources/facebook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ url: url })
+      });
+      const payload = await response.json().catch(function () { return {}; });
+      if (!response.ok) {
+        setStatus(fetchStatus, payload.detail || t('compose.fetch.failed'), 'bad');
+        return;
+      }
+      if (payload.canonical_url) sourceUrlEl.value = payload.canonical_url;
+      contentEl.value = payload.content;
+      fetchMethodEl.value = payload.method || 'manual';
+      aiUsedEl.value = '0';
+      undoText = null;
+      aiUndo.hidden = true;
+      const extra = (payload.warnings || []).join(' ');
+      setStatus(fetchStatus, t('compose.fetch.done', { n: payload.content.length }) + ' ' + extra, 'warn');
+      schedule();
+    } catch (err) {
+      setStatus(fetchStatus, t('compose.fetch.network'), 'bad');
+    } finally {
+      fetchBtn.disabled = false;
+    }
+  }
+
+  async function refineWithAI() {
+    const text = contentEl.value.trim();
+    if (!text) {
+      setStatus(aiStatus, t('compose.ai.empty'), 'warn');
+      return;
+    }
+    const original = contentEl.value;
+    aiBtn.disabled = true;
+    const label = aiBtn.textContent;
+    aiBtn.textContent = t('compose.ai.busy');
+    setStatus(aiStatus, t('compose.ai.busy'));
+    try {
+      const response = await fetch('/api/ai/refine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({
+          content: text,
+          max_characters: maxCharsEl.value ? Number(maxCharsEl.value) : null,
+          mode: aiModeEl.value
+        })
+      });
+      const payload = await response.json().catch(function () { return {}; });
+      if (!response.ok) {
+        setStatus(aiStatus, payload.detail || t('compose.ai.failed'), 'bad');
+        return;
+      }
+      undoText = original;
+      aiUndo.hidden = false;
+      contentEl.value = payload.content;
+      aiUsedEl.value = '1';
+      setStatus(
+        aiStatus,
+        t('compose.ai.done', { n: payload.content.length, model: payload.model || '' }) +
+          ' ' + (payload.warnings || []).join(' '),
+        'warn'
+      );
+      schedule();
+    } catch (err) {
+      setStatus(aiStatus, t('compose.ai.network'), 'bad');
+    } finally {
+      aiBtn.disabled = false;
+      aiBtn.textContent = label;
+    }
+  }
+
+  fetchBtn.addEventListener('click', function () { fetchFromFacebook(false); });
+  sourceUrlEl.addEventListener('paste', function () {
+    setTimeout(function () {
+      if (!contentEl.value.trim()) fetchFromFacebook(true);
+    }, 80);
+  });
+
+  aiBtn.addEventListener('click', refineWithAI);
+  aiUndo.addEventListener('click', function () {
+    if (undoText === null) return;
+    contentEl.value = undoText;
+    undoText = null;
+    aiUndo.hidden = true;
+    aiUsedEl.value = '0';
+    setStatus(aiStatus, '');
+    schedule();
+  });
+
+  ['input', 'change'].forEach(function (eventName) {
+    contentEl.addEventListener(eventName, schedule);
+    numberingEl.addEventListener(eventName, schedule);
+    linkPolicyEl.addEventListener(eventName, schedule);
+    maxCharsEl.addEventListener(eventName, schedule);
+  });
+
+  contentEl.addEventListener('input', function () {
+    // Sửa tay sau khi AI viết lại thì coi như nội dung không còn nguyên bản AI.
+    if (undoText !== null) aiUsedEl.value = '0';
+  });
+
+  publishNowEl.addEventListener('change', updateButtonLabel);
+  form.addEventListener('submit', function () {
+    submitBtn.disabled = true;
+    submitBtn.textContent = t('compose.submit.busy');
+  });
+
+  updateButtonLabel();
+  if (contentEl.value.trim()) refresh();
+})();
+</script>
+{% endblock %}

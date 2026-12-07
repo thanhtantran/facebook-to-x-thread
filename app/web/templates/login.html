@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ tr('login.title') }}{% endblock %}
+{% block wrap_class %}narrow{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="brand">FB → X<span>{{ tr('nav.brand_sub') }}</span></div>
+  <h1>{{ tr('login.title') }}</h1>
+  <p class="lead">{{ tr('login.lead') }}</p>
+  <form method="post" action="/login">
+    <div class="field">
+      <label>
+        <span class="label">{{ tr('login.username') }}</span>
+        <input type="text" name="username" autocomplete="username" required autofocus>
+      </label>
+    </div>
+    <div class="field">
+      <label>
+        <span class="label">{{ tr('login.password') }}</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+    </div>
+    <button class="btn primary wide" type="submit">{{ tr('login.submit') }}</button>
+  </form>
+</div>
+<p class="small muted" style="text-align:center;margin-top:14px">
+  {{ tr('login.hint_before') }} <code>python -m scripts.create_admin</code> {{ tr('login.hint_after') }}
+</p>
+{% endblock %}
